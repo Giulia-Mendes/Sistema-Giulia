@@ -2718,7 +2718,11 @@ function categoriaItem(descricao, sku) {
   if (/filtro|areia|skimmer|aspirador|escova|peneira|cabo telesc|refletor|led|iluminac|dosador/.test(t)) return 'equipamento';
   // Manta armada no Tiny é "Revestimento Sibrape Vinil Tramado". Vem depois da regra
   // acima para não capturar acessório que só cita vinil (rodo aspirador, por exemplo).
-  if (/manta|vinil tramado|revestimento.*vinil|vinil.*revestimento/.test(t)) return 'capa';
+  // Ela sempre exige instalação, então conta como instalação mesmo sem proposta.
+  // Exceção: "manta térmica" é como parte dos clientes chama a capa térmica.
+  if (/manta|vinil tramado|revestimento.*vinil|vinil.*revestimento/.test(t)) {
+    return /termic/.test(t) ? 'capa' : 'instalacao';
+  }
   return 'material';
 }
 
