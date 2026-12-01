@@ -2716,6 +2716,9 @@ function categoriaItem(descricao, sku) {
   if (/cloro|algicida|clarificante|floculante|barrilha|sulfato|elevador de ph|redutor de ph|sal de piscina|pastilha|oxigenio|bactericida|limpa ?borda|decantador/.test(t)) return 'quimico';
   if (/motobomba|pressurizador|bomba/.test(t)) return 'equipamento'; // bomba conta como equipamento
   if (/filtro|areia|skimmer|aspirador|escova|peneira|cabo telesc|refletor|led|iluminac|dosador/.test(t)) return 'equipamento';
+  // Manta armada no Tiny é "Revestimento Sibrape Vinil Tramado". Vem depois da regra
+  // acima para não capturar acessório que só cita vinil (rodo aspirador, por exemplo).
+  if (/manta|vinil tramado|revestimento.*vinil|vinil.*revestimento/.test(t)) return 'capa';
   return 'material';
 }
 
