@@ -2837,9 +2837,26 @@ app.get('/api/fechamentos/painel', auth, (req, res) => {
 
     const porVend = {};
     const linha = v => (porVend[v] = porVend[v] || {
-      vendedora: v, visitas: 0, propostas: 0, propostas_fechadas: 0, aprovadas: 0,
+      vendedora: v, leads: 0, visitas: 0, propostas: 0, propostas_fechadas: 0, aprovadas: 0,
       vendas: 0, valor: 0, categorias: {},
     });
+
+    // Leads saem do cache local (kommo_leads), não da API do Kommo: a consulta lá
+    // leva minutos num mês inteiro e a tela já tinha sido redesenhada quando voltava.
+    const vendKey = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
+      .split('/').map(x => x.trim()).filter(Boolean).sort().join('/');
+    const leadsPorChave = {};
+    let leadsTotal = 0, leadsSemVendedora = 0;
+    try {
+      const ini = Math.floor(new Date(de + 'T00:00:00-03:00').getTime() / 1000);
+      const fim = Math.floor(new Date(ate + 'T23:59:59-03:00').getTime() / 1000);
+      for (const l of db.prepare('SELECT vendedor FROM kommo_leads WHERE primeiro_contato >= ? AND primeiro_contato <= ?').all(ini, fim)) {
+        leadsTotal++;
+        const k = vendKey(l.vendedor);
+        if (!k) { leadsSemVendedora++; continue; }
+        leadsPorChave[k] = (leadsPorChave[k] || 0) + 1;
+      }
+    } catch (e) { /* cache ainda não criado */ }
 
     // Cancelado não conta como venda fechada
     const ativo = p => !/cancelad/i.test(p.situacao || '');
@@ -2870,11 +2887,14 @@ app.get('/api/fechamentos/painel', auth, (req, res) => {
     }
     const lista = Object.values(porVend).map(l => ({
       ...l, valor: Math.round(l.valor * 100) / 100, opcional: anotacoes[l.vendedora] || '',
+      leads: leadsPorChave[vendKey(l.vendedora)] || 0,
       categorias: Object.fromEntries(Object.entries(l.categorias)
         .map(([k, v]) => [k, { vendas: v.vendas, valor: Math.round(v.valor * 100) / 100 }])),
     })).sort((a, b) => b.valor - a.valor);
 
     const time = {
+      leads: leadsTotal,
+      leads_sem_vendedora: leadsSemVendedora,
       visitas: lista.reduce((s, l) => s + l.visitas, 0),
       propostas: lista.reduce((s, l) => s + l.propostas, 0),
       propostas_fechadas: lista.reduce((s, l) => s + l.propostas_fechadas, 0),
@@ -2907,7 +2927,16 @@ app.get('/api/fechamentos/painel', auth, (req, res) => {
         vendedora: a.vendedora || '(sem vendedora)', fechada: propostaVirouVenda.has(a.id),
       })),
     };
-    res.json({ de, ate, ano_mes: anoMes, vendedoras: lista, time, detalhe });
+    // Últimos 12 meses fechados, para o gráfico de evolução
+    const historico = db.prepare(`
+      SELECT substr(data,1,7) AS mes, COUNT(*) AS vendas, SUM(valor) AS valor
+      FROM tiny_pedidos
+      WHERE data <= ? AND situacao NOT LIKE '%ancelad%'
+      GROUP BY mes ORDER BY mes DESC LIMIT 12
+    `).all(ate).reverse()
+      .map(r => ({ mes: r.mes, vendas: r.vendas, valor: Math.round((r.valor || 0) * 100) / 100 }));
+
+    res.json({ de, ate, ano_mes: anoMes, vendedoras: lista, time, detalhe, historico });
   } catch (e) { res.status(500).json({ erro: e.message }); }
 });
 

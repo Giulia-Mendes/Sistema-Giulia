@@ -1397,6 +1397,7 @@ select option { background: var(--surface); color: var(--text); }
     </div>
   </div>
   <div id="insights-cards" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px"></div>
+  <div id="insights-historico" style="margin-bottom:14px"></div>
   <div id="insights-grafico" style="margin-bottom:14px"></div>
   <div id="insights-painel"></div>
 </div>
@@ -6391,29 +6392,6 @@ async function salvarOpcionalPainel(vendedora, anoMes, input) {
   }
 }
 
-// Leads do período vêm do Kommo e demoram alguns segundos: a tabela aparece
-// na hora com "…" e a coluna é preenchida quando a resposta chega.
-async function carregarLeadsPainel(de, ate) {
-  const celulas = document.querySelectorAll('#insights-painel .painel-leads');
-  if (!celulas.length) return;
-  try {
-    const d = await fetch(`/api/kommo/primeiras-mensagens?data=${de}&data_fim=${ate}`).then(r => r.ok ? r.json() : null);
-    if (!d) throw new Error('sem resposta');
-    const porVend = {};
-    for (const l of (d.leads || [])) {
-      const k = _vendKey(l.vendedor);
-      porVend[k] = (porVend[k] || 0) + 1;
-    }
-    celulas.forEach(c => {
-      const k = c.dataset.vend;
-      c.textContent = k ? (porVend[k] || 0) : (d.leads || []).length; // linha do time traz o total
-      c.style.color = '';
-    });
-  } catch (e) {
-    celulas.forEach(c => { c.textContent = '—'; c.title = 'Não foi possível buscar os leads do Kommo'; });
-  }
-}
-
 // Barras horizontais em SVG: sem biblioteca externa, funciona offline e imprime bem
 function barrasSVG(dados, largura = 560) {
   const max = Math.max(1, ...dados.map(d => d.valor));
@@ -6510,6 +6488,33 @@ function renderInsightsCards(d) {
     + card('Propostas', t.propostas, '#0e7490', t.propostas_fechadas ? t.propostas_fechadas + ' viraram venda' : '');
 }
 
+// Evolução mês a mês: colunas verticais, com o mês escolhido em destaque
+function renderInsightsHistorico(d) {
+  const el = document.getElementById('insights-historico');
+  if (!el) return;
+  const h = d.historico || [];
+  if (h.length < 2) { el.innerHTML = ''; return; }
+  const max = Math.max(1, ...h.map(x => x.valor));
+  const L = 640, A = 150, base = A - 26, larg = Math.min(44, (L - 10) / h.length - 8);
+  const mesAtual = d.de.slice(0, 7);
+  const nomeMes = m => new Date(m + '-02').toLocaleDateString('pt-BR', { month: 'short' }).replace('.', '');
+  const barras = h.map((x, i) => {
+    const alt = Math.max(2, (x.valor / max) * (base - 16));
+    const cx = 8 + i * ((L - 16) / h.length) + ((L - 16) / h.length - larg) / 2;
+    const destaque = x.mes === mesAtual;
+    return `<g>
+      <rect x="${cx}" y="${base - alt}" width="${larg}" height="${alt}" rx="4" fill="${destaque ? 'var(--accent2)' : '#9bb0c9'}"></rect>
+      <text x="${cx + larg / 2}" y="${base - alt - 5}" font-size="9.5" text-anchor="middle" fill="currentColor" opacity=".8">${(x.valor / 1000).toFixed(0)}k</text>
+      <text x="${cx + larg / 2}" y="${base + 13}" font-size="10" text-anchor="middle" fill="currentColor" opacity="${destaque ? 1 : .6}" font-weight="${destaque ? 700 : 400}">${nomeMes(x.mes)}</text>
+      <text x="${cx + larg / 2}" y="${base + 24}" font-size="8.5" text-anchor="middle" fill="currentColor" opacity=".45">${x.mes.slice(2, 4)}</text>
+    </g>`;
+  }).join('');
+  el.innerHTML = '<div class="card" style="padding:14px 16px">'
+    + '<p style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:var(--text2);margin:0 0 8px">Evolução mês a mês · faturamento</p>'
+    + `<svg viewBox="0 0 ${L} ${A}" style="width:100%;height:auto" role="img">${barras}</svg>`
+    + '</div>';
+}
+
 function renderInsightsGrafico(d) {
   const el = document.getElementById('insights-grafico');
   if (!el) return;
@@ -6585,6 +6590,7 @@ async function renderPainelTime(de, ate) {
   const fmtD = s => (s || '').split('-').reverse().join('/');
   _insightsData = d;
   renderInsightsCards(d);
+  renderInsightsHistorico(d);
   renderInsightsGrafico(d);
   const clicavel = 'cursor:pointer;text-decoration:underline;text-decoration-style:dotted;text-underline-offset:3px';
   // Só mostra as colunas de categoria que têm venda no período
@@ -6594,7 +6600,7 @@ async function renderPainelTime(de, ate) {
     const est = negrito ? 'font-weight:700;background:var(--surface2,#f5f0eb)' : '';
     const vendArg = negrito ? '' : String(nome).replace(/'/g, "\\'"); // linha do time: sem filtro
     return '<tr>' + cel(nome, est + ';white-space:nowrap')
-      + cel('<span class="painel-leads" data-vend="' + _vendKey(negrito ? '' : nome) + '" style="color:var(--text2)">…</span>', est + ';text-align:center')
+      + cel(l.leads || 0, est + ';text-align:center')
       + cel(l.visitas ? `<span style="${clicavel}" onclick="abrirInsightsDetalhe('visitas','${vendArg}')">${l.visitas}</span>` : 0, est + ';text-align:center')
       + cel(l.propostas
           ? `<span style="${clicavel}" onclick="abrirInsightsDetalhe('propostas','${vendArg}')">${l.propostas}</span>`
@@ -6636,7 +6642,6 @@ async function renderPainelTime(de, ate) {
     </table></div>
     <p style="font-size:11px;color:var(--text2);margin:0;padding:8px 16px">Leads vêm do Kommo pelo campo Vendedor, no mesmo período. Venda fechada é pedido com data no período, como na página de Comissões — não é o que foi instalado no mês. Cancelados ficam de fora. Cada pedido entra inteiro na categoria do item de maior valor, então o total bate com Comissões.</p>
   </div>`;
-  carregarLeadsPainel(de, ate); // preenche a coluna Leads quando o Kommo responder
 }
 
 function onFechMesChange() {
