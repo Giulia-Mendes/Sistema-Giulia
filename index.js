@@ -2703,13 +2703,14 @@ app.get('/api/fechamentos/capas', auth, (req, res) => {
 function categoriaItem(descricao, sku) {
   const t = _normTxt(descricao);
   if (itemEhCapa(descricao, sku) || itemEhEnroladorCapa(descricao)) return 'capa';
-  if (/trocador|aquecedor|bomba de calor|inverter|ortum|ultragold/.test(t)) return 'trocador';
+  // Trocador e equipamento de piscina entram juntos: os dois são venda com serviço
+  if (/trocador|aquecedor|bomba de calor|inverter|ortum|ultragold/.test(t)) return 'instalacao';
   // "Sal de piscina para gerador de cloro" é consumível: vem antes da regra do gerador
   if (/\bsal de piscina|\bsal para piscina/.test(t)) return 'quimico';
-  if (/gerador de cloro|clorador/.test(t)) return 'equipamento';   // equipamento, não consumível
+  if (/gerador de cloro|gerador de ozonio|ozonio|clorador/.test(t)) return 'instalacao'; // equipamento instalado
   if (/cloro|algicida|clarificante|floculante|barrilha|sulfato|elevador de ph|redutor de ph|sal de piscina|pastilha|oxigenio|bactericida|limpa ?borda|decantador/.test(t)) return 'quimico';
   if (/motobomba|pressurizador|bomba/.test(t)) return 'bomba';
-  if (/filtro|areia|skimmer|aspirador|escova|peneira|cabo telesc|refletor|led|iluminac|dosador/.test(t)) return 'equipamento';
+  if (/filtro|areia|skimmer|aspirador|escova|peneira|cabo telesc|refletor|led|iluminac|dosador/.test(t)) return 'instalacao';
   return 'material';
 }
 
@@ -2761,9 +2762,33 @@ app.get('/api/fechamentos/painel', auth, (req, res) => {
     const props   = db.prepare('SELECT vendedora,valor,status,criado_em FROM aprovacoes').all()
       .filter(a => String(a.criado_em || '').slice(0, 10) >= de && String(a.criado_em || '').slice(0, 10) <= ate);
 
+    // Liga proposta a pedido pelo telefone: a proposta guarda o lead do Kommo e o
+    // cache de leads guarda o telefone dele. Pelo nome não dá — o cliente do Tiny
+    // vem escrito de outro jeito — e os pedidos do Tiny não trazem o nº do lead.
+    const telDoLead = {};
+    try {
+      for (const r of db.prepare("SELECT lead_id, tel FROM kommo_leads WHERE tel IS NOT NULL AND tel != ''").all()) {
+        telDoLead[String(r.lead_id)] = r.tel;
+      }
+    } catch (e) { /* cache ainda não existe */ }
+    const telDaProposta = {};
+    for (const a of props) {
+      const t = a.lead_id ? telDoLead[String(a.lead_id).trim()] : '';
+      if (t) telDaProposta[String(a.id)] = t;
+    }
+    const pedidoTemProposta = new Map(); // pedido -> proposta casada
+    const propostaVirouVenda = new Set();
+    for (const p of pedidos) {
+      if (!p.telefone) continue;
+      const casada = props.find(a => telDaProposta[String(a.id)]
+        && !propostaVirouVenda.has(a.id)
+        && telCombina(telDaProposta[String(a.id)], p.telefone));
+      if (casada) { pedidoTemProposta.set(p, casada); propostaVirouVenda.add(casada.id); }
+    }
+
     const porVend = {};
     const linha = v => (porVend[v] = porVend[v] || {
-      vendedora: v, visitas: 0, propostas: 0, aprovadas: 0,
+      vendedora: v, visitas: 0, propostas: 0, propostas_fechadas: 0, aprovadas: 0,
       vendas: 0, valor: 0, categorias: {},
     });
 
@@ -2771,7 +2796,8 @@ app.get('/api/fechamentos/painel', auth, (req, res) => {
     const ativo = p => !/cancelad/i.test(p.situacao || '');
     for (const p of pedidos.filter(ativo)) {
       const l = linha(p.vendedora || '(sem vendedora)');
-      const cat = categoriaPedido(p);
+      // Pedido que veio de proposta é venda com serviço, qualquer que seja o item
+      const cat = pedidoTemProposta.has(p) ? 'instalacao' : categoriaPedido(p);
       l.vendas++;
       l.valor += p.valor || 0;
       l.categorias[cat] = l.categorias[cat] || { vendas: 0, valor: 0 };
@@ -2785,6 +2811,7 @@ app.get('/api/fechamentos/painel', auth, (req, res) => {
     for (const a of props) {
       const l = linha(a.vendedora || '(sem vendedora)');
       l.propostas++;
+      if (propostaVirouVenda.has(a.id)) l.propostas_fechadas++;
       if (a.status === 'aprovado') l.aprovadas++;
     }
 
@@ -2802,6 +2829,7 @@ app.get('/api/fechamentos/painel', auth, (req, res) => {
     const time = {
       visitas: lista.reduce((s, l) => s + l.visitas, 0),
       propostas: lista.reduce((s, l) => s + l.propostas, 0),
+      propostas_fechadas: lista.reduce((s, l) => s + l.propostas_fechadas, 0),
       aprovadas: lista.reduce((s, l) => s + l.aprovadas, 0),
       vendas: lista.reduce((s, l) => s + l.vendas, 0),
       valor: Math.round(lista.reduce((s, l) => s + l.valor, 0) * 100) / 100,

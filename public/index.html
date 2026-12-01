@@ -523,6 +523,7 @@ select option { background: var(--surface); color: var(--text); }
         <span class="nav-grupo-ico" id="navg-ico-sistema">‹</span>
       </div>
       <div id="navg-items-sistema">
+        <button onclick="irPara('insights', this)" id="btn-insights" style="display:none"><span class="nav-icon">📈</span><span class="nav-label">Insights</span></button>
         <button onclick="irPara('fechamentos', this)" id="btn-fechamentos" style="display:none"><span class="nav-icon">📁</span><span class="nav-label">Fechamentos</span></button>
         <button onclick="irPara('sincronizar', this)" id="btn-sincronizar" style="display:none"><span class="nav-icon">🔄</span><span class="nav-label">Sincronizar</span></button>
         <button onclick="irPara('auditoria', this)" id="btn-auditoria" style="display:none"><span class="nav-icon">🔎</span><span class="nav-label">Auditoria</span></button>
@@ -1376,10 +1377,25 @@ select option { background: var(--surface); color: var(--text); }
 
 </div>
 
-<div id="tela-fechamentos" class="tela">
-  <!-- Painel do time: vendas fechadas no mês, por vendedora -->
-  <div id="fech-painel-time" style="margin-bottom:16px"></div>
+<div id="tela-insights" class="tela">
+  <div style="display:flex;align-items:center;gap:10px;margin-bottom:14px;flex-wrap:wrap">
+    <div>
+      <div style="font-weight:700;font-size:17px;color:var(--text)">📈 Insights do mês</div>
+      <div style="font-size:12px;color:var(--text2);margin-top:2px">Vendas fechadas, por pessoa e por tipo de venda</div>
+    </div>
+    <div style="display:flex;gap:6px;align-items:center;margin-left:auto">
+      <button class="btn btn-branco" style="font-size:13px;padding:4px 11px" onclick="insightsMes(-1)">◀</button>
+      <input type="month" id="insights-mes" onchange="renderInsights()"
+        style="font-size:13px;padding:4px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text)">
+      <button class="btn btn-branco" style="font-size:13px;padding:4px 11px" onclick="insightsMes(1)">▶</button>
+    </div>
+  </div>
+  <div id="insights-cards" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px"></div>
+  <div id="insights-grafico" style="margin-bottom:14px"></div>
+  <div id="insights-painel"></div>
+</div>
 
+<div id="tela-fechamentos" class="tela">
   <!-- Stats -->
   <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:10px" id="fech-stats">
     <div class="stat"><div class="lbl">Fat. equipamento</div><div class="val" id="fech-fat-prod" style="font-size:13px">—</div></div>
@@ -5583,16 +5599,17 @@ async function pedidoParaCompras(fonte, id) {
 
 // ═══ ROLES / PERMISSÕES ═══
 let rolePages = {
-  admin:         ['dashboard','visita','calendario','proposta','aprovacao','pedidos','instalacao','financeiro','fechamentos','meta','calculadora','sincronizar','auditoria','parametros','usuarios','kommo','representacao','comissionamento'],
-  gerente:       ['dashboard','visita','calendario','proposta','aprovacao','pedidos','instalacao','financeiro','fechamentos','meta','calculadora','sincronizar','auditoria','kommo','representacao','comissionamento'],
+  admin:         ['dashboard','insights','visita','calendario','proposta','aprovacao','pedidos','instalacao','financeiro','fechamentos','meta','calculadora','sincronizar','auditoria','parametros','usuarios','kommo','representacao','comissionamento'],
+  gerente:       ['dashboard','insights','visita','calendario','proposta','aprovacao','pedidos','instalacao','financeiro','fechamentos','meta','calculadora','sincronizar','auditoria','kommo','representacao','comissionamento'],
+  diretoria:     ['insights'],
   vendedor:      ['dashboard','visita','calendario','proposta','aprovacao','pedidos','meta','calculadora','sincronizar','orcmat','kommo'],
   tecnico:       ['dashboard','visita','calendario','instalacao','financeiro','calculadora','sincronizar','orcmat'],
   user:          ['dashboard','visita','calendario','proposta','aprovacao','calculadora','sincronizar','comissionamento'],
   representante: ['representacao'],
 };
-const ROLE_LABEL = { admin:'👑 Administrador', gerente:'🏆 Gerente', vendedor:'💼 Vendedor', tecnico:'🔧 Técnico', user:'👤 Usuário', representante:'🤝 Representante' };
-const PAGE_LABEL  = { dashboard:'Dashboard', visita:'Visitas', calendario:'Calendário', proposta:'Proposta', aprovacao:'Aprovação', pedidos:'Pedidos', instalacao:'Instalações', financeiro:'Compras', fechamentos:'Fechamentos', meta:'Metas', calculadora:'Calculadora', sincronizar:'Sincronizar', auditoria:'Auditoria', parametros:'Parâmetros', usuarios:'Usuários', orcmat:'Orç. Materiais', kommo:'Kommo', representacao:'Representação', comissionamento:'Comissões' };
-const ALL_PAGES   = ['dashboard','visita','calendario','proposta','aprovacao','pedidos','instalacao','financeiro','fechamentos','meta','calculadora','sincronizar','auditoria','parametros','usuarios','orcmat','kommo','representacao','comissionamento'];
+const ROLE_LABEL = { admin:'👑 Administrador', gerente:'🏆 Gerente', vendedor:'💼 Vendedor', tecnico:'🔧 Técnico', user:'👤 Usuário', representante:'🤝 Representante', diretoria:'📈 Diretoria' };
+const PAGE_LABEL  = { insights:'Insights', dashboard:'Dashboard', visita:'Visitas', calendario:'Calendário', proposta:'Proposta', aprovacao:'Aprovação', pedidos:'Pedidos', instalacao:'Instalações', financeiro:'Compras', fechamentos:'Fechamentos', meta:'Metas', calculadora:'Calculadora', sincronizar:'Sincronizar', auditoria:'Auditoria', parametros:'Parâmetros', usuarios:'Usuários', orcmat:'Orç. Materiais', kommo:'Kommo', representacao:'Representação', comissionamento:'Comissões' };
+const ALL_PAGES   = ['insights','dashboard','visita','calendario','proposta','aprovacao','pedidos','instalacao','financeiro','fechamentos','meta','calculadora','sincronizar','auditoria','parametros','usuarios','orcmat','kommo','representacao','comissionamento'];
 
 async function carregarPermissoes() {
   try {
@@ -6334,11 +6351,10 @@ function initFechamentos() {
 // Venda fechada = pedido do Tiny com data no período, como na página de Comissões.
 // Não é o que foi instalado no mês: é o que entrou.
 const PAINEL_CATS = [
-  { k: 'trocador',    rot: 'Trocador',    cor: '#1565C0' },
+  { k: 'instalacao',  rot: 'Instalação',  cor: '#1565C0' },
   { k: 'capa',        rot: 'Capa/manta',  cor: '#00897B' },
   { k: 'quimico',     rot: 'Químicos',    cor: '#7c3aed' },
   { k: 'bomba',       rot: 'Bombas',      cor: '#E65100' },
-  { k: 'equipamento', rot: 'Equip. piscina', cor: '#558b2f' },
   { k: 'material',    rot: 'Material',    cor: '#8d6e63' },
   { k: 'sem_itens',   rot: 'Sem itens',   cor: '#9e9e9e' },
 ];
@@ -6367,21 +6383,10 @@ async function salvarOpcionalPainel(vendedora, anoMes, input) {
   }
 }
 
-// Avança ou volta um mês no filtro da página, que é quem manda no painel
-function painelMes(delta) {
-  const inp = document.getElementById('fech-filtro-mes');
-  if (!inp) return;
-  const base = inp.value || new Date().toISOString().slice(0, 7);
-  const [y, m] = base.split('-').map(Number);
-  const d = new Date(y, m - 1 + delta, 1);
-  inp.value = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
-  onFechMesChange();
-}
-
 // Leads do período vêm do Kommo e demoram alguns segundos: a tabela aparece
 // na hora com "…" e a coluna é preenchida quando a resposta chega.
 async function carregarLeadsPainel(de, ate) {
-  const celulas = document.querySelectorAll('#fech-painel-time .painel-leads');
+  const celulas = document.querySelectorAll('#insights-painel .painel-leads');
   if (!celulas.length) return;
   try {
     const d = await fetch(`/api/kommo/primeiras-mensagens?data=${de}&data_fim=${ate}`).then(r => r.ok ? r.json() : null);
@@ -6401,11 +6406,84 @@ async function carregarLeadsPainel(de, ate) {
   }
 }
 
-async function renderPainelTime() {
-  const el = document.getElementById('fech-painel-time');
+// Barras horizontais em SVG: sem biblioteca externa, funciona offline e imprime bem
+function barrasSVG(dados, largura = 560) {
+  const max = Math.max(1, ...dados.map(d => d.valor));
+  const alturaBarra = 26, gap = 10, rotulo = 118;
+  const h = dados.length * (alturaBarra + gap) + 6;
+  return `<svg viewBox="0 0 ${largura} ${h}" style="width:100%;height:auto;max-height:${h}px" role="img">`
+    + dados.map((d, i) => {
+        const y = i * (alturaBarra + gap);
+        const w = Math.max(2, (d.valor / max) * (largura - rotulo - 110));
+        return `<g>
+          <text x="0" y="${y + 17}" font-size="12" fill="currentColor" opacity=".75">${d.rotulo}</text>
+          <rect x="${rotulo}" y="${y}" width="${w}" height="${alturaBarra}" rx="5" fill="${d.cor}"></rect>
+          <text x="${rotulo + w + 7}" y="${y + 17}" font-size="12" fill="currentColor" font-weight="600">${d.texto}</text>
+        </g>`;
+      }).join('')
+    + '</svg>';
+}
+
+function renderInsightsCards(d) {
+  const el = document.getElementById('insights-cards');
   if (!el) return;
-  const de  = document.getElementById('fech-filtro-de')?.value;
-  const ate = document.getElementById('fech-filtro-ate')?.value;
+  const t = d.time;
+  const ticket = t.vendas ? t.valor / t.vendas : 0;
+  const card = (lbl, val, cor, sub) => '<div class="stat"><div class="lbl">' + lbl + '</div>'
+    + '<div class="val" style="font-size:19px;color:' + (cor || 'var(--text)') + '">' + val + '</div>'
+    + (sub ? '<div style="font-size:11px;color:var(--text2);margin-top:2px">' + sub + '</div>' : '') + '</div>';
+  el.innerHTML = card('Faturamento', fmtR(t.valor), 'var(--accent2)')
+    + card('Vendas fechadas', t.vendas, 'var(--text)')
+    + card('Ticket médio', fmtR(ticket))
+    + card('Visitas técnicas', t.visitas, '#7c3aed')
+    + card('Propostas', t.propostas, '#0e7490', t.propostas_fechadas ? t.propostas_fechadas + ' viraram venda' : '');
+}
+
+function renderInsightsGrafico(d) {
+  const el = document.getElementById('insights-grafico');
+  if (!el) return;
+  const porCat = PAINEL_CATS
+    .map(c => ({ rotulo: c.rot, cor: c.cor, valor: d.time.categorias[c.k]?.valor || 0,
+                 texto: fmtR(d.time.categorias[c.k]?.valor || 0) + ' · ' + (d.time.categorias[c.k]?.vendas || 0) + ' vendas' }))
+    .filter(x => x.valor > 0).sort((a, b) => b.valor - a.valor);
+  const cores = ['#1565C0','#00897B','#7c3aed','#E65100','#558b2f','#8d6e63'];
+  const porPessoa = d.vendedoras.filter(v => v.valor > 0)
+    .map((v, i) => ({ rotulo: v.vendedora, cor: cores[i % cores.length], valor: v.valor,
+                      texto: fmtR(v.valor) + ' · ' + v.vendas + ' vendas' }));
+  const bloco = (titulo, dados) => !dados.length ? '' :
+    '<div class="card" style="padding:14px 16px;flex:1;min-width:290px">'
+    + '<p style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:var(--text2);margin:0 0 10px">' + titulo + '</p>'
+    + barrasSVG(dados) + '</div>';
+  el.innerHTML = '<div style="display:flex;gap:12px;flex-wrap:wrap">'
+    + bloco('Faturamento por tipo de venda', porCat)
+    + bloco('Faturamento por pessoa', porPessoa)
+    + '</div>';
+}
+
+function insightsMes(delta) {
+  const inp = document.getElementById('insights-mes');
+  if (!inp) return;
+  const base = inp.value || new Date().toISOString().slice(0, 7);
+  const [y, m] = base.split('-').map(Number);
+  const d = new Date(y, m - 1 + delta, 1);
+  inp.value = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+  renderInsights();
+}
+
+async function renderInsights() {
+  const inp = document.getElementById('insights-mes');
+  if (inp && !inp.value) inp.value = new Date().toISOString().slice(0, 7);
+  const mes = inp?.value;
+  if (!mes) return;
+  const [y, m] = mes.split('-').map(Number);
+  const de  = mes + '-01';
+  const ate = mes + '-' + String(new Date(y, m, 0).getDate()).padStart(2, '0');
+  renderPainelTime(de, ate);
+}
+
+async function renderPainelTime(de, ate) {
+  const el = document.getElementById('insights-painel');
+  if (!el) return;
   if (!de || !ate) { el.innerHTML = ''; return; }
   el.innerHTML = '<div class="card" style="padding:14px 16px;font-size:13px;color:var(--text2)">Carregando painel do time…</div>';
   let d;
@@ -6418,8 +6496,8 @@ async function renderPainelTime() {
     return;
   }
   const fmtD = s => (s || '').split('-').reverse().join('/');
-  const mesAtual = (document.getElementById('fech-filtro-mes')?.value) || de.slice(0, 7);
-  const mesNome = new Date(mesAtual + '-02').toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
+  renderInsightsCards(d);
+  renderInsightsGrafico(d);
   // Só mostra as colunas de categoria que têm venda no período
   const cats = PAINEL_CATS.filter(c => (d.time.categorias[c.k]?.vendas || 0) > 0);
   const cel = (txt, extra = '') => `<td style="padding:7px 10px;border-bottom:1px solid var(--border);${extra}">${txt}</td>`;
@@ -6428,7 +6506,7 @@ async function renderPainelTime() {
     return '<tr>' + cel(nome, est + ';white-space:nowrap')
       + cel('<span class="painel-leads" data-vend="' + _vendKey(negrito ? '' : nome) + '" style="color:var(--text2)">…</span>', est + ';text-align:center')
       + cel(l.visitas, est + ';text-align:center')
-      + cel(l.propostas + (l.aprovadas ? ` <span style="color:#2e7d32">(${l.aprovadas}✓)</span>` : ''), est + ';text-align:center')
+      + cel(l.propostas + (l.propostas_fechadas ? ` <span style="color:#2e7d32" title="viraram venda no Tiny">(${l.propostas_fechadas} fechadas)</span>` : ''), est + ';text-align:center')
       + cel(l.vendas, est + ';text-align:center')
       + cats.map(c => cel(
           (l.categorias[c.k]?.vendas || 0) > 0
@@ -6443,10 +6521,7 @@ async function renderPainelTime() {
   };
   el.innerHTML = `<div class="card" style="padding:0;overflow:hidden">
     <div style="padding:11px 16px;background:var(--surface2,#f5f0eb);display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-      <span style="font-weight:700;font-size:13px">👥 Painel do time</span>
-      <button class="btn btn-branco" style="font-size:12px;padding:2px 9px" onclick="painelMes(-1)" title="Mês anterior">◀</button>
-      <strong style="font-size:13px;text-transform:capitalize;min-width:130px;text-align:center">${mesNome}</strong>
-      <button class="btn btn-branco" style="font-size:12px;padding:2px 9px" onclick="painelMes(1)" title="Mês seguinte">▶</button>
+      <span style="font-weight:700;font-size:13px">👥 Por pessoa</span>
       <span style="font-size:12px;color:var(--text2)">vendas fechadas de ${fmtD(d.de)} a ${fmtD(d.ate)}</span>
     </div>
     <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px">
@@ -6697,7 +6772,6 @@ function renderFechamentos() {
   const vend = document.getElementById('fech-filtro-vend')?.value || '';
   const de   = document.getElementById('fech-filtro-de')?.value  || '';
   const ate  = document.getElementById('fech-filtro-ate')?.value || '';
-  renderPainelTime(); // painel do time acompanha o período escolhido
 
   // Capa térmica: lista os pedidos do Tiny em vez das propostas aprovadas
   const boxCapa = document.getElementById('fech-capa-resumo');
@@ -7908,6 +7982,7 @@ function irPara(tela, btn) {
   if (tela === 'meta') { initMeta(); renderMeta(); carregarVendedoras().then(() => carregarMetas()).catch(() => carregarMetas()); }
   if (tela === 'orcmat') initOrcmat();
   if (tela === 'kommo') carregarKommo();
+  if (tela === 'insights') renderInsights();
   if (tela === 'sincronizar') initSincronizar();
   if (tela === 'comissionamento') initComissionamento();
   if (tela === 'auditoria') carregarAuditoria();
