@@ -2706,14 +2706,16 @@ app.get('/api/fechamentos/capas', auth, (req, res) => {
 function categoriaItem(descricao, sku) {
   const t = _normTxt(descricao);
   if (itemEhCapa(descricao, sku) || itemEhEnroladorCapa(descricao)) return 'capa';
-  // Trocador e equipamento de piscina entram juntos: os dois são venda com serviço
-  if (/trocador|aquecedor|bomba de calor|inverter|ortum|ultragold/.test(t)) return 'instalacao';
+  // Trocador e equipamento de piscina ficam na mesma categoria. Isso vira
+  // "instalação" só quando o pedido tem proposta no Alery — quem decide é o
+  // vínculo com a proposta, não o nome do produto.
+  if (/trocador|aquecedor|bomba de calor|inverter|ortum|ultragold/.test(t)) return 'equipamento';
   // "Sal de piscina para gerador de cloro" é consumível: vem antes da regra do gerador
   if (/\bsal de piscina|\bsal para piscina/.test(t)) return 'quimico';
-  if (/gerador de cloro|gerador de ozonio|ozonio|clorador/.test(t)) return 'instalacao'; // equipamento instalado
+  if (/gerador de cloro|gerador de ozonio|ozonio|clorador/.test(t)) return 'equipamento';
   if (/cloro|algicida|clarificante|floculante|barrilha|sulfato|elevador de ph|redutor de ph|sal de piscina|pastilha|oxigenio|bactericida|limpa ?borda|decantador/.test(t)) return 'quimico';
   if (/motobomba|pressurizador|bomba/.test(t)) return 'bomba';
-  if (/filtro|areia|skimmer|aspirador|escova|peneira|cabo telesc|refletor|led|iluminac|dosador/.test(t)) return 'instalacao';
+  if (/filtro|areia|skimmer|aspirador|escova|peneira|cabo telesc|refletor|led|iluminac|dosador/.test(t)) return 'equipamento';
   return 'material';
 }
 
@@ -2799,7 +2801,8 @@ app.get('/api/fechamentos/painel', auth, (req, res) => {
     const ativo = p => !/cancelad/i.test(p.situacao || '');
     for (const p of pedidos.filter(ativo)) {
       const l = linha(p.vendedora || '(sem vendedora)');
-      // Pedido que veio de proposta é venda com serviço, qualquer que seja o item
+      // Instalação é o pedido que tem proposta no Alery. Sem proposta é venda de
+      // produto, mesmo sendo trocador — foi pedido de balcão, sem serviço.
       const cat = pedidoTemProposta.has(p) ? 'instalacao' : categoriaPedido(p);
       l.vendas++;
       l.valor += p.valor || 0;
