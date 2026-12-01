@@ -6600,7 +6600,9 @@ async function renderPainelTime(de, ate) {
     const est = negrito ? 'font-weight:700;background:var(--surface2,#f5f0eb)' : '';
     const vendArg = negrito ? '' : String(nome).replace(/'/g, "\\'"); // linha do time: sem filtro
     return '<tr>' + cel(nome, est + ';white-space:nowrap')
-      + cel(l.leads || 0, est + ';text-align:center')
+      + cel((l.leads || 0) + (negrito && l.leads_sem_vendedora
+          ? `<br><span style="font-size:10px;font-weight:400;color:var(--text2)">${l.leads_sem_vendedora} sem vendedora</span>` : ''),
+        est + ';text-align:center')
       + cel(l.visitas ? `<span style="${clicavel}" onclick="abrirInsightsDetalhe('visitas','${vendArg}')">${l.visitas}</span>` : 0, est + ';text-align:center')
       + cel(l.propostas
           ? `<span style="${clicavel}" onclick="abrirInsightsDetalhe('propostas','${vendArg}')">${l.propostas}</span>`
