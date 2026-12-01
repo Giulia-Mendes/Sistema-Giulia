@@ -2714,7 +2714,7 @@ function categoriaItem(descricao, sku) {
   if (/\bsal de piscina|\bsal para piscina/.test(t)) return 'quimico';
   if (/gerador de cloro|gerador de ozonio|ozonio|clorador/.test(t)) return 'equipamento';
   if (/cloro|algicida|clarificante|floculante|barrilha|sulfato|elevador de ph|redutor de ph|sal de piscina|pastilha|oxigenio|bactericida|limpa ?borda|decantador/.test(t)) return 'quimico';
-  if (/motobomba|pressurizador|bomba/.test(t)) return 'bomba';
+  if (/motobomba|pressurizador|bomba/.test(t)) return 'equipamento'; // bomba conta como equipamento
   if (/filtro|areia|skimmer|aspirador|escova|peneira|cabo telesc|refletor|led|iluminac|dosador/.test(t)) return 'equipamento';
   return 'material';
 }
