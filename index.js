@@ -2757,9 +2757,9 @@ app.get('/api/fechamentos/painel', auth, (req, res) => {
     const ate = /^\d{4}-\d{2}-\d{2}$/.test(req.query.ate || '') ? req.query.ate : null;
     if (!de || !ate) return res.status(400).json({ erro: 'Informe o período (de/ate).' });
 
-    const pedidos = db.prepare('SELECT numero,cliente,valor,data,vendedora,situacao,itens FROM tiny_pedidos WHERE data >= ? AND data <= ?').all(de, ate);
+    const pedidos = db.prepare('SELECT numero,cliente,valor,data,vendedora,situacao,itens,telefone FROM tiny_pedidos WHERE data >= ? AND data <= ?').all(de, ate);
     const visitas = db.prepare("SELECT vendedora,tipo FROM visitas WHERE data >= ? AND data <= ?").all(de, ate);
-    const props   = db.prepare('SELECT vendedora,valor,status,criado_em FROM aprovacoes').all()
+    const props   = db.prepare('SELECT id,cliente,vendedora,valor,status,criado_em,lead_id FROM aprovacoes').all()
       .filter(a => String(a.criado_em || '').slice(0, 10) >= de && String(a.criado_em || '').slice(0, 10) <= ate);
 
     // Liga proposta a pedido pelo telefone: a proposta guarda o lead do Kommo e o
@@ -2842,7 +2842,23 @@ app.get('/api/fechamentos/painel', auth, (req, res) => {
         time.categorias[k].valor = Math.round((time.categorias[k].valor + v.valor) * 100) / 100;
       }
     }
-    res.json({ de, ate, ano_mes: anoMes, vendedoras: lista, time });
+    // Detalhe para abrir ao clicar num número do painel
+    const detalhe = {
+      pedidos: pedidos.filter(ativo).map(p => ({
+        cliente: p.cliente, numero: p.numero, data: p.data, valor: p.valor || 0,
+        vendedora: p.vendedora || '(sem vendedora)',
+        categoria: pedidoTemProposta.has(p) ? 'instalacao' : categoriaPedido(p),
+        veio_de_proposta: pedidoTemProposta.has(p),
+      })),
+      visitas: db.prepare('SELECT nome,data,vendedora,tipo FROM visitas WHERE data >= ? AND data <= ?').all(de, ate)
+        .filter(v => !['instalacao','retorno','entrega'].includes(v.tipo))
+        .map(v => ({ cliente: v.nome, data: v.data, vendedora: v.vendedora || '(sem vendedora)' })),
+      propostas: props.map(a => ({
+        cliente: a.cliente, valor: a.valor || 0, data: String(a.criado_em || '').slice(0, 10),
+        vendedora: a.vendedora || '(sem vendedora)', fechada: propostaVirouVenda.has(a.id),
+      })),
+    };
+    res.json({ de, ate, ano_mes: anoMes, vendedoras: lista, time, detalhe });
   } catch (e) { res.status(500).json({ erro: e.message }); }
 });
 

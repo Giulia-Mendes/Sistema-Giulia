@@ -1388,6 +1388,12 @@ select option { background: var(--surface); color: var(--text); }
       <input type="month" id="insights-mes" onchange="renderInsights()"
         style="font-size:13px;padding:4px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text)">
       <button class="btn btn-branco" style="font-size:13px;padding:4px 11px" onclick="insightsMes(1)">▶</button>
+      <span style="font-size:12px;color:var(--text2);margin-left:6px">ou</span>
+      <input type="date" id="insights-de" onchange="renderInsights(true)" title="Data inicial"
+        style="font-size:12px;padding:4px 7px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text)">
+      <input type="date" id="insights-ate" onchange="renderInsights(true)" title="Data final"
+        style="font-size:12px;padding:4px 7px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text)">
+      <button class="btn btn-branco" style="font-size:12px;padding:4px 9px" onclick="insightsLimparDatas()" title="Voltar ao mês inteiro">✕</button>
     </div>
   </div>
   <div id="insights-cards" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px"></div>
@@ -6424,6 +6430,46 @@ function barrasSVG(dados, largura = 560) {
     + '</svg>';
 }
 
+// Abre a lista de clientes por trás de um número do painel
+let _insightsData = null;
+function abrirInsightsDetalhe(tipo, vendedora, cat) {
+  const d = _insightsData;
+  if (!d || !d.detalhe) return;
+  const doVend = x => !vendedora || x.vendedora === vendedora;
+  const fmtD = s => (s || '').slice(0, 10).split('-').reverse().join('/');
+  let titulo = '', linhas = [], total = 0;
+  if (tipo === 'visitas') {
+    const l = d.detalhe.visitas.filter(doVend).sort((a, b) => a.data.localeCompare(b.data));
+    titulo = '📅 Visitas técnicas';
+    linhas = l.map(v => ({ nome: v.cliente, dir: fmtD(v.data), sub: v.vendedora }));
+  } else if (tipo === 'propostas') {
+    const l = d.detalhe.propostas.filter(doVend).sort((a, b) => b.valor - a.valor);
+    titulo = '📄 Propostas';
+    total = l.reduce((s, x) => s + x.valor, 0);
+    linhas = l.map(p => ({ nome: p.cliente, dir: fmtR(p.valor),
+      sub: fmtD(p.data) + ' · ' + p.vendedora + (p.fechada ? ' · ✅ virou venda' : '') }));
+  } else { // vendas, com ou sem categoria
+    const l = d.detalhe.pedidos.filter(doVend).filter(p => !cat || p.categoria === cat)
+      .sort((a, b) => b.valor - a.valor);
+    const rot = cat ? (PAINEL_CATS.find(c => c.k === cat)?.rot || cat) : 'Vendas fechadas';
+    titulo = '🛒 ' + rot;
+    total = l.reduce((s, x) => s + x.valor, 0);
+    linhas = l.map(p => ({ nome: p.cliente || '—', dir: fmtR(p.valor),
+      sub: fmtD(p.data) + (p.numero ? ' · nº ' + p.numero : '') + ' · ' + p.vendedora + (p.veio_de_proposta ? ' · veio de proposta' : '') }));
+  }
+  document.getElementById('modal-insights-titulo').textContent = titulo + (vendedora ? ' — ' + vendedora : '');
+  document.getElementById('modal-insights-sub').textContent =
+    `${linhas.length} registro${linhas.length === 1 ? '' : 's'}` + (total ? ' · ' + fmtR(total) : '')
+    + ` · ${fmtD(d.de)} a ${fmtD(d.ate)}`;
+  document.getElementById('modal-insights-body').innerHTML = linhas.length
+    ? linhas.map(x => '<div style="display:flex;gap:10px;align-items:baseline;padding:7px 2px;border-bottom:1px solid var(--border)">'
+        + '<div style="flex:1;min-width:0"><div style="font-size:13px;font-weight:500">' + x.nome + '</div>'
+        + '<div style="font-size:11px;color:var(--text2)">' + x.sub + '</div></div>'
+        + '<div style="font-size:13px;white-space:nowrap">' + x.dir + '</div></div>').join('')
+    : '<p style="font-size:13px;color:var(--text2);text-align:center;padding:16px 0">Nada no período.</p>';
+  document.getElementById('modal-insights-detalhe').style.display = 'flex';
+}
+
 function renderInsightsCards(d) {
   const el = document.getElementById('insights-cards');
   if (!el) return;
@@ -6463,6 +6509,8 @@ function renderInsightsGrafico(d) {
 function insightsMes(delta) {
   const inp = document.getElementById('insights-mes');
   if (!inp) return;
+  const a = document.getElementById('insights-de'), b = document.getElementById('insights-ate');
+  if (a) a.value = ''; if (b) b.value = '';
   const base = inp.value || new Date().toISOString().slice(0, 7);
   const [y, m] = base.split('-').map(Number);
   const d = new Date(y, m - 1 + delta, 1);
@@ -6470,15 +6518,29 @@ function insightsMes(delta) {
   renderInsights();
 }
 
-async function renderInsights() {
+// Período: o mês escolhido, ou as datas personalizadas quando preenchidas
+function insightsPeriodo() {
+  const dDe  = document.getElementById('insights-de')?.value;
+  const dAte = document.getElementById('insights-ate')?.value;
+  if (dDe && dAte) return { de: dDe, ate: dAte, personalizado: true };
   const inp = document.getElementById('insights-mes');
   if (inp && !inp.value) inp.value = new Date().toISOString().slice(0, 7);
   const mes = inp?.value;
-  if (!mes) return;
+  if (!mes) return null;
   const [y, m] = mes.split('-').map(Number);
-  const de  = mes + '-01';
-  const ate = mes + '-' + String(new Date(y, m, 0).getDate()).padStart(2, '0');
-  renderPainelTime(de, ate);
+  return { de: mes + '-01', ate: mes + '-' + String(new Date(y, m, 0).getDate()).padStart(2, '0'), personalizado: false };
+}
+function insightsLimparDatas() {
+  const a = document.getElementById('insights-de'), b = document.getElementById('insights-ate');
+  if (a) a.value = ''; if (b) b.value = '';
+  renderInsights();
+}
+async function renderInsights(deDatas) {
+  const p = insightsPeriodo();
+  if (!p) return;
+  // Mexer nas setas de mês cancela o período personalizado
+  if (!deDatas && !p.personalizado) { const a = document.getElementById('insights-de'), b = document.getElementById('insights-ate'); if (a) a.value = ''; if (b) b.value = ''; }
+  renderPainelTime(p.de, p.ate);
 }
 
 async function renderPainelTime(de, ate) {
@@ -6496,24 +6558,31 @@ async function renderPainelTime(de, ate) {
     return;
   }
   const fmtD = s => (s || '').split('-').reverse().join('/');
+  _insightsData = d;
   renderInsightsCards(d);
   renderInsightsGrafico(d);
+  const clicavel = 'cursor:pointer;text-decoration:underline;text-decoration-style:dotted;text-underline-offset:3px';
   // Só mostra as colunas de categoria que têm venda no período
   const cats = PAINEL_CATS.filter(c => (d.time.categorias[c.k]?.vendas || 0) > 0);
   const cel = (txt, extra = '') => `<td style="padding:7px 10px;border-bottom:1px solid var(--border);${extra}">${txt}</td>`;
   const linha = (l, nome, negrito) => {
     const est = negrito ? 'font-weight:700;background:var(--surface2,#f5f0eb)' : '';
+    const vendArg = negrito ? '' : String(nome).replace(/'/g, "\\'"); // linha do time: sem filtro
     return '<tr>' + cel(nome, est + ';white-space:nowrap')
       + cel('<span class="painel-leads" data-vend="' + _vendKey(negrito ? '' : nome) + '" style="color:var(--text2)">…</span>', est + ';text-align:center')
-      + cel(l.visitas, est + ';text-align:center')
-      + cel(l.propostas + (l.propostas_fechadas ? ` <span style="color:#2e7d32" title="viraram venda no Tiny">(${l.propostas_fechadas} fechadas)</span>` : ''), est + ';text-align:center')
-      + cel(l.vendas, est + ';text-align:center')
+      + cel(l.visitas ? `<span style="${clicavel}" onclick="abrirInsightsDetalhe('visitas','${vendArg}')">${l.visitas}</span>` : 0, est + ';text-align:center')
+      + cel(l.propostas
+          ? `<span style="${clicavel}" onclick="abrirInsightsDetalhe('propostas','${vendArg}')">${l.propostas}</span>`
+            + (l.propostas_fechadas ? ` <span style="color:#2e7d32" title="viraram venda no Tiny">(${l.propostas_fechadas} fechadas)</span>` : '')
+          : 0, est + ';text-align:center')
+      + cel(l.vendas ? `<span style="${clicavel}" onclick="abrirInsightsDetalhe('vendas','${vendArg}')">${l.vendas}</span>` : 0, est + ';text-align:center')
       + cats.map(c => cel(
           (l.categorias[c.k]?.vendas || 0) > 0
-            ? `${l.categorias[c.k].vendas}<br><span style="font-size:11px;color:var(--text2)">${fmtR(l.categorias[c.k].valor)}</span>`
+            ? `<span style="${clicavel}" onclick="abrirInsightsDetalhe('vendas','${vendArg}','${c.k}')">${l.categorias[c.k].vendas}`
+              + `<br><span style="font-size:11px;color:var(--text2)">${fmtR(l.categorias[c.k].valor)}</span></span>`
             : '<span style="color:var(--text2)">—</span>',
           est + ';text-align:center')).join('')
-      + cel(fmtR(l.valor), est + ';text-align:right;white-space:nowrap')
+      + cel(l.vendas ? `<span style="${clicavel}" onclick="abrirInsightsDetalhe('vendas','${vendArg}')">${fmtR(l.valor)}</span>` : fmtR(l.valor), est + ';text-align:right;white-space:nowrap')
       + cel(negrito ? '' : `<input type="text" value="${String(l.opcional || '').replace(/"/g, '&quot;')}" placeholder="anotação"
           onchange="salvarOpcionalPainel('${String(nome).replace(/'/g, "\\'")}','${d.ano_mes}',this)"
           style="width:100%;min-width:120px;font-size:12px;padding:3px 6px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text)">`, est)
@@ -9917,6 +9986,17 @@ window.addEventListener('DOMContentLoaded', verificarSessao);
 </div>
 
 <!-- MODAL DETALHE DAS CAPAS VENDIDAS -->
+<div class="modal-bg" id="modal-insights-detalhe" style="display:none" onclick="if(event.target===this)this.style.display='none'">
+  <div class="modal" style="max-width:680px;width:96%">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
+      <h3 id="modal-insights-titulo" style="margin:0;font-size:15px">Detalhe</h3>
+      <button onclick="document.getElementById('modal-insights-detalhe').style.display='none'" style="background:none;border:none;font-size:18px;cursor:pointer;color:var(--text2)">✕</button>
+    </div>
+    <p id="modal-insights-sub" style="font-size:12px;color:var(--text2);margin:0 0 12px"></p>
+    <div id="modal-insights-body" style="max-height:62vh;overflow-y:auto"></div>
+  </div>
+</div>
+
 <div class="modal-bg" id="modal-capas-detalhe" style="display:none" onclick="if(event.target===this)this.style.display='none'">
   <div class="modal" style="max-width:640px;width:96%">
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
