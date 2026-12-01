@@ -6349,6 +6349,24 @@ function _vendKey(s) {
     .split('/').map(x => x.trim()).filter(Boolean).sort().join('/');
 }
 
+// Anotação livre de cada vendedora no mês; salva ao sair do campo
+async function salvarOpcionalPainel(vendedora, anoMes, input) {
+  const original = input.defaultValue;
+  try {
+    const r = await fetch('/api/fechamentos/painel/opcional', {
+      method: 'PUT', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ vendedora, ano_mes: anoMes, texto: input.value })
+    });
+    if (!r.ok) throw new Error('falhou');
+    input.defaultValue = input.value;
+    input.style.borderColor = 'var(--accent2)';
+    setTimeout(() => { input.style.borderColor = ''; }, 900);
+  } catch (e) {
+    input.value = original;
+    alert('Não foi possível salvar a anotação.');
+  }
+}
+
 // Avança ou volta um mês no filtro da página, que é quem manda no painel
 function painelMes(delta) {
   const inp = document.getElementById('fech-filtro-mes');
@@ -6418,6 +6436,9 @@ async function renderPainelTime() {
             : '<span style="color:var(--text2)">—</span>',
           est + ';text-align:center')).join('')
       + cel(fmtR(l.valor), est + ';text-align:right;white-space:nowrap')
+      + cel(negrito ? '' : `<input type="text" value="${String(l.opcional || '').replace(/"/g, '&quot;')}" placeholder="anotação"
+          onchange="salvarOpcionalPainel('${String(nome).replace(/'/g, "\\'")}','${d.ano_mes}',this)"
+          style="width:100%;min-width:120px;font-size:12px;padding:3px 6px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text)">`, est)
       + '</tr>';
   };
   el.innerHTML = `<div class="card" style="padding:0;overflow:hidden">
@@ -6437,6 +6458,7 @@ async function renderPainelTime() {
         <th style="text-align:center;padding:7px 10px;border-bottom:1px solid var(--border)">Vendas</th>
         ${cats.map(c => `<th style="text-align:center;padding:7px 10px;border-bottom:1px solid var(--border);color:${c.cor}">${c.rot}</th>`).join('')}
         <th style="text-align:right;padding:7px 10px;border-bottom:1px solid var(--border)">Valor</th>
+        <th style="text-align:left;padding:7px 10px;border-bottom:1px solid var(--border);min-width:130px">Opcionais</th>
       </tr></thead>
       <tbody>
         ${d.vendedoras.map(l => linha(l, l.vendedora)).join('')}

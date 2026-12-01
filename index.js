@@ -2729,6 +2729,27 @@ function categoriaPedido(p) {
   return Object.entries(porCat).sort((a, b) => b[1] - a[1])[0][0];
 }
 
+// Anotação livre por vendedora em cada mês do painel
+db.exec(`
+  CREATE TABLE IF NOT EXISTS painel_opcionais (
+    vendedora TEXT NOT NULL,
+    ano_mes TEXT NOT NULL,
+    texto TEXT DEFAULT '',
+    PRIMARY KEY (vendedora, ano_mes)
+  );
+`);
+
+app.put('/api/fechamentos/painel/opcional', auth, (req, res) => {
+  const vendedora = String(req.body?.vendedora || '').trim();
+  const ano_mes   = String(req.body?.ano_mes || '').trim();
+  const texto     = String(req.body?.texto || '').slice(0, 500);
+  if (!vendedora || !/^\d{4}-\d{2}$/.test(ano_mes)) return res.status(400).json({ erro: 'Informe vendedora e mês.' });
+  db.prepare(`INSERT INTO painel_opcionais (vendedora,ano_mes,texto) VALUES (?,?,?)
+    ON CONFLICT(vendedora,ano_mes) DO UPDATE SET texto=excluded.texto`).run(vendedora, ano_mes, texto);
+  audit(req, 'ANOTAR_PAINEL', 'painel_opcionais', 0, null, { vendedora, ano_mes, texto });
+  res.json({ sucesso: true });
+});
+
 app.get('/api/fechamentos/painel', auth, (req, res) => {
   try {
     const de  = /^\d{4}-\d{2}-\d{2}$/.test(req.query.de  || '') ? req.query.de  : null;
@@ -2767,8 +2788,13 @@ app.get('/api/fechamentos/painel', auth, (req, res) => {
       if (a.status === 'aprovado') l.aprovadas++;
     }
 
+    const anoMes = de.slice(0, 7);
+    const anotacoes = {};
+    for (const a of db.prepare('SELECT vendedora,texto FROM painel_opcionais WHERE ano_mes=?').all(anoMes)) {
+      anotacoes[a.vendedora] = a.texto || '';
+    }
     const lista = Object.values(porVend).map(l => ({
-      ...l, valor: Math.round(l.valor * 100) / 100,
+      ...l, valor: Math.round(l.valor * 100) / 100, opcional: anotacoes[l.vendedora] || '',
       categorias: Object.fromEntries(Object.entries(l.categorias)
         .map(([k, v]) => [k, { vendas: v.vendas, valor: Math.round(v.valor * 100) / 100 }])),
     })).sort((a, b) => b.valor - a.valor);
@@ -2788,7 +2814,7 @@ app.get('/api/fechamentos/painel', auth, (req, res) => {
         time.categorias[k].valor = Math.round((time.categorias[k].valor + v.valor) * 100) / 100;
       }
     }
-    res.json({ de, ate, vendedoras: lista, time });
+    res.json({ de, ate, ano_mes: anoMes, vendedoras: lista, time });
   } catch (e) { res.status(500).json({ erro: e.message }); }
 });
 
