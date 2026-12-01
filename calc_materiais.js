@@ -208,7 +208,7 @@ function calcularMateriais(laudo = {}, modelo = '') {
   add('Joelho 90 Soldável 50mm', joelho90, 'UN', 'informado no laudo', 'joelho 90 soldavel 50');
   add('Joelho 45 Soldável 50mm', joelho45, 'UN', 'informado no laudo', 'joelho 45 soldavel 50');
   add('Adesivo CPVC 175gr', 1, 'UN', '', 'adesivo cpvc');
-  add('Lixa 120', 1, 'UN', '', 'lixa 120');
+  add('Lixa 120', 2, 'UN', 'sempre duas por instalação', 'lixa 120');
   add('Mangueira Cristal 1/2 - dreno', 5, 'UN', 'dreno do condensado', 'mangueira cristal dreno');
   add('Serra Manual', 1, 'UN', '', 'serra manual');
 
