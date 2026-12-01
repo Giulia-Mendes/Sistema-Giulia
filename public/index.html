@@ -6432,6 +6432,24 @@ function barrasSVG(dados, largura = 560) {
     + '</svg>';
 }
 
+// Marca ou desmarca um pedido como instalação. É manual porque não há como
+// deduzir: o pedido do Tiny não traz o nº do lead nem nome que case com a proposta.
+async function marcarInstalacao(numero, instalacao, btn) {
+  btn.disabled = true;
+  try {
+    const r = await fetch('/api/fechamentos/pedido-instalacao', {
+      method: 'PUT', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ numero, instalacao })
+    });
+    if (!r.ok) throw new Error('falhou');
+    document.getElementById('modal-insights-detalhe').style.display = 'none';
+    await renderInsights(true);
+  } catch (e) {
+    alert('Não foi possível salvar.');
+    btn.disabled = false;
+  }
+}
+
 // Abre a lista de clientes por trás de um número do painel
 let _insightsData = null;
 function abrirInsightsDetalhe(tipo, vendedora, cat) {
@@ -6457,17 +6475,22 @@ function abrirInsightsDetalhe(tipo, vendedora, cat) {
     titulo = '🛒 ' + rot;
     total = l.reduce((s, x) => s + x.valor, 0);
     linhas = l.map(p => ({ nome: p.cliente || '—', dir: fmtR(p.valor),
-      sub: fmtD(p.data) + (p.numero ? ' · nº ' + p.numero : '') + ' · ' + p.vendedora + (p.veio_de_proposta ? ' · veio de proposta' : '') }));
+      sub: fmtD(p.data) + (p.numero ? ' · nº ' + p.numero : '') + ' · ' + p.vendedora + (p.veio_de_proposta ? ' · veio de proposta' : ''),
+      // Botão para corrigir à mão o que o sistema não consegue deduzir
+      acao: p.numero ? `<button class="btn ${p.categoria === 'instalacao' ? 'btn-preto' : 'btn-branco'}" style="font-size:11px;padding:2px 8px;white-space:nowrap"
+        onclick="marcarInstalacao('${String(p.numero).replace(/'/g, "\\'")}', ${p.categoria === 'instalacao' ? 'false' : 'true'}, this)">
+        ${p.categoria === 'instalacao' ? '✓ instalação' : 'é instalação?'}</button>` : '' }));
   }
   document.getElementById('modal-insights-titulo').textContent = titulo + (vendedora ? ' — ' + vendedora : '');
   document.getElementById('modal-insights-sub').textContent =
     `${linhas.length} registro${linhas.length === 1 ? '' : 's'}` + (total ? ' · ' + fmtR(total) : '')
     + ` · ${fmtD(d.de)} a ${fmtD(d.ate)}`;
   document.getElementById('modal-insights-body').innerHTML = linhas.length
-    ? linhas.map(x => '<div style="display:flex;gap:10px;align-items:baseline;padding:7px 2px;border-bottom:1px solid var(--border)">'
+    ? linhas.map(x => '<div style="display:flex;gap:10px;align-items:center;padding:7px 2px;border-bottom:1px solid var(--border)">'
         + '<div style="flex:1;min-width:0"><div style="font-size:13px;font-weight:500">' + x.nome + '</div>'
         + '<div style="font-size:11px;color:var(--text2)">' + x.sub + '</div></div>'
-        + '<div style="font-size:13px;white-space:nowrap">' + x.dir + '</div></div>').join('')
+        + '<div style="font-size:13px;white-space:nowrap">' + x.dir + '</div>'
+        + (x.acao || '') + '</div>').join('')
     : '<p style="font-size:13px;color:var(--text2);text-align:center;padding:16px 0">Nada no período.</p>';
   document.getElementById('modal-insights-detalhe').style.display = 'flex';
 }

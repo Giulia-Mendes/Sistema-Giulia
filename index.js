@@ -2738,6 +2738,29 @@ function categoriaPedido(p) {
   return Object.entries(porCat).sort((a, b) => b[1] - a[1])[0][0];
 }
 
+// Marcação manual de "isto foi instalação". O vínculo automático entre proposta e
+// pedido não é possível: o pedido do Tiny não traz o nº do lead, só parte tem
+// telefone, os nomes vêm abreviados e os valores não batem (desconto).
+db.exec(`
+  CREATE TABLE IF NOT EXISTS pedidos_instalacao (
+    numero TEXT PRIMARY KEY,
+    instalacao INTEGER DEFAULT 1,
+    atualizado_em TEXT
+  );
+`);
+
+app.put('/api/fechamentos/pedido-instalacao', auth, (req, res) => {
+  const numero = String(req.body?.numero || '').trim();
+  if (!numero) return res.status(400).json({ erro: 'Informe o nº do pedido.' });
+  const instalacao = req.body?.instalacao ? 1 : 0;
+  db.prepare(`INSERT INTO pedidos_instalacao (numero,instalacao,atualizado_em)
+    VALUES (?,?,datetime('now','localtime'))
+    ON CONFLICT(numero) DO UPDATE SET instalacao=excluded.instalacao, atualizado_em=excluded.atualizado_em`)
+    .run(numero, instalacao);
+  audit(req, 'MARCAR_INSTALACAO', 'pedidos_instalacao', 0, null, { numero, instalacao });
+  res.json({ sucesso: true, numero, instalacao });
+});
+
 // Anotação livre por vendedora em cada mês do painel
 db.exec(`
   CREATE TABLE IF NOT EXISTS painel_opcionais (
@@ -2794,6 +2817,20 @@ app.get('/api/fechamentos/painel', auth, (req, res) => {
       if (casada) { pedidoTemProposta.set(p, casada); propostaVirouVenda.add(casada.id); }
     }
 
+    // Marcação manual manda: a vendedora diz quais pedidos foram instalação.
+    // Sem marcação, vale o vínculo por telefone, quando ele existir.
+    const marcados = new Map();
+    for (const r of db.prepare('SELECT numero,instalacao FROM pedidos_instalacao').all()) {
+      marcados.set(String(r.numero), r.instalacao);
+    }
+    const marcaDoPedido = p => marcados.has(String(p.numero)) ? marcados.get(String(p.numero)) : null;
+    const catDoPedido = p => {
+      const marca = marcaDoPedido(p);
+      if (marca === 1) return 'instalacao';
+      if (marca === 0) return categoriaPedido(p);
+      return pedidoTemProposta.has(p) ? 'instalacao' : categoriaPedido(p);
+    };
+
     const porVend = {};
     const linha = v => (porVend[v] = porVend[v] || {
       vendedora: v, visitas: 0, propostas: 0, propostas_fechadas: 0, aprovadas: 0,
@@ -2804,9 +2841,7 @@ app.get('/api/fechamentos/painel', auth, (req, res) => {
     const ativo = p => !/cancelad/i.test(p.situacao || '');
     for (const p of pedidos.filter(ativo)) {
       const l = linha(p.vendedora || '(sem vendedora)');
-      // Instalação é o pedido que tem proposta no Alery. Sem proposta é venda de
-      // produto, mesmo sendo trocador — foi pedido de balcão, sem serviço.
-      const cat = pedidoTemProposta.has(p) ? 'instalacao' : categoriaPedido(p);
+      const cat = catDoPedido(p);
       l.vendas++;
       l.valor += p.valor || 0;
       l.categorias[cat] = l.categorias[cat] || { vendas: 0, valor: 0 };
@@ -2856,8 +2891,9 @@ app.get('/api/fechamentos/painel', auth, (req, res) => {
       pedidos: pedidos.filter(ativo).map(p => ({
         cliente: p.cliente, numero: p.numero, data: p.data, valor: p.valor || 0,
         vendedora: p.vendedora || '(sem vendedora)',
-        categoria: pedidoTemProposta.has(p) ? 'instalacao' : categoriaPedido(p),
+        categoria: catDoPedido(p),
         veio_de_proposta: pedidoTemProposta.has(p),
+        marcado_manual: marcaDoPedido(p),
       })),
       visitas: db.prepare('SELECT nome,data,vendedora,tipo FROM visitas WHERE data >= ? AND data <= ?').all(de, ate)
         .filter(v => !['instalacao','retorno','entrega'].includes(v.tipo))
