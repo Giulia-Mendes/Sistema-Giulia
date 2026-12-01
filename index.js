@@ -438,15 +438,18 @@ app.get('/api/me', (req, res) => {
 
 // ── PERMISSÕES POR PERFIL ──
 // Todas as páginas conhecidas pelo sistema
-const ALL_SYSTEM_PAGES = ['dashboard','visita','calendario','proposta','aprovacao','pedidos','instalacao','financeiro','fechamentos','meta','calculadora','sincronizar','auditoria','parametros','usuarios','orcmat','kommo','representacao','comissionamento'];
+// Página nova precisa entrar AQUI também, senão o GET a filtra fora e a permissão
+// salva some no F5 — o servidor só devolve páginas que conhece.
+const ALL_SYSTEM_PAGES = ['insights','dashboard','visita','calendario','proposta','aprovacao','pedidos','instalacao','financeiro','fechamentos','meta','calculadora','sincronizar','auditoria','parametros','usuarios','orcmat','kommo','representacao','comissionamento'];
 
 const DEFAULT_ROLE_PAGES = {
   admin:    [...ALL_SYSTEM_PAGES],
-  gerente:  ['dashboard','visita','calendario','proposta','aprovacao','pedidos','instalacao','financeiro','fechamentos','meta','calculadora','sincronizar','auditoria','orcmat','kommo','representacao','comissionamento'],
+  gerente:  ['insights','dashboard','visita','calendario','proposta','aprovacao','pedidos','instalacao','financeiro','fechamentos','meta','calculadora','sincronizar','auditoria','orcmat','kommo','representacao','comissionamento'],
   vendedor: ['dashboard','visita','calendario','proposta','aprovacao','pedidos','meta','calculadora','sincronizar','orcmat','kommo'],
   tecnico:  ['dashboard','visita','calendario','instalacao','financeiro','calculadora','sincronizar','orcmat'],
   user:     ['dashboard','visita','calendario','proposta','aprovacao','calculadora','sincronizar','comissionamento'],
   representante: ['representacao'],
+  diretoria: ['insights'],
 };
 
 // Páginas obrigatórias para admin (não podem ser removidas)

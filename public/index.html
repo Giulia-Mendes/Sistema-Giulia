@@ -5621,7 +5621,9 @@ async function carregarPermissoes() {
   try {
     const r = await fetch('/api/role-permissions');
     const salvo = await r.json();
-    for (const role of ['admin','gerente','vendedor','tecnico','user','representante']) {
+    // Percorre os perfis que existem de fato, senão um perfil novo (diretoria)
+    // nunca carrega o que foi salvo e volta sempre para o padrão
+    for (const role of Object.keys(rolePages)) {
       if (salvo[role]) {
         rolePages[role] = ALL_PAGES.filter(p => salvo[role].includes(p));
       }
