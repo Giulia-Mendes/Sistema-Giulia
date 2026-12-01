@@ -6342,6 +6342,47 @@ const PAINEL_CATS = [
   { k: 'material',    rot: 'Material',    cor: '#8d6e63' },
   { k: 'sem_itens',   rot: 'Sem itens',   cor: '#9e9e9e' },
 ];
+// "Marcia/Aline" no Kommo e "Aline/Márcia" no Tiny são a mesma dupla: tira acento,
+// separa pela barra e ordena, para os dois lados baterem.
+function _vendKey(s) {
+  return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .split('/').map(x => x.trim()).filter(Boolean).sort().join('/');
+}
+
+// Avança ou volta um mês no filtro da página, que é quem manda no painel
+function painelMes(delta) {
+  const inp = document.getElementById('fech-filtro-mes');
+  if (!inp) return;
+  const base = inp.value || new Date().toISOString().slice(0, 7);
+  const [y, m] = base.split('-').map(Number);
+  const d = new Date(y, m - 1 + delta, 1);
+  inp.value = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+  onFechMesChange();
+}
+
+// Leads do período vêm do Kommo e demoram alguns segundos: a tabela aparece
+// na hora com "…" e a coluna é preenchida quando a resposta chega.
+async function carregarLeadsPainel(de, ate) {
+  const celulas = document.querySelectorAll('#fech-painel-time .painel-leads');
+  if (!celulas.length) return;
+  try {
+    const d = await fetch(`/api/kommo/primeiras-mensagens?data=${de}&data_fim=${ate}`).then(r => r.ok ? r.json() : null);
+    if (!d) throw new Error('sem resposta');
+    const porVend = {};
+    for (const l of (d.leads || [])) {
+      const k = _vendKey(l.vendedor);
+      porVend[k] = (porVend[k] || 0) + 1;
+    }
+    celulas.forEach(c => {
+      const k = c.dataset.vend;
+      c.textContent = k ? (porVend[k] || 0) : (d.leads || []).length; // linha do time traz o total
+      c.style.color = '';
+    });
+  } catch (e) {
+    celulas.forEach(c => { c.textContent = '—'; c.title = 'Não foi possível buscar os leads do Kommo'; });
+  }
+}
+
 async function renderPainelTime() {
   const el = document.getElementById('fech-painel-time');
   if (!el) return;
@@ -6359,12 +6400,15 @@ async function renderPainelTime() {
     return;
   }
   const fmtD = s => (s || '').split('-').reverse().join('/');
+  const mesAtual = (document.getElementById('fech-filtro-mes')?.value) || de.slice(0, 7);
+  const mesNome = new Date(mesAtual + '-02').toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
   // Só mostra as colunas de categoria que têm venda no período
   const cats = PAINEL_CATS.filter(c => (d.time.categorias[c.k]?.vendas || 0) > 0);
   const cel = (txt, extra = '') => `<td style="padding:7px 10px;border-bottom:1px solid var(--border);${extra}">${txt}</td>`;
   const linha = (l, nome, negrito) => {
     const est = negrito ? 'font-weight:700;background:var(--surface2,#f5f0eb)' : '';
     return '<tr>' + cel(nome, est + ';white-space:nowrap')
+      + cel('<span class="painel-leads" data-vend="' + _vendKey(negrito ? '' : nome) + '" style="color:var(--text2)">…</span>', est + ';text-align:center')
       + cel(l.visitas, est + ';text-align:center')
       + cel(l.propostas + (l.aprovadas ? ` <span style="color:#2e7d32">(${l.aprovadas}✓)</span>` : ''), est + ';text-align:center')
       + cel(l.vendas, est + ';text-align:center')
@@ -6379,11 +6423,15 @@ async function renderPainelTime() {
   el.innerHTML = `<div class="card" style="padding:0;overflow:hidden">
     <div style="padding:11px 16px;background:var(--surface2,#f5f0eb);display:flex;align-items:center;gap:8px;flex-wrap:wrap">
       <span style="font-weight:700;font-size:13px">👥 Painel do time</span>
+      <button class="btn btn-branco" style="font-size:12px;padding:2px 9px" onclick="painelMes(-1)" title="Mês anterior">◀</button>
+      <strong style="font-size:13px;text-transform:capitalize;min-width:130px;text-align:center">${mesNome}</strong>
+      <button class="btn btn-branco" style="font-size:12px;padding:2px 9px" onclick="painelMes(1)" title="Mês seguinte">▶</button>
       <span style="font-size:12px;color:var(--text2)">vendas fechadas de ${fmtD(d.de)} a ${fmtD(d.ate)}</span>
     </div>
     <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px">
       <thead><tr style="color:var(--text2);font-size:11px;text-transform:uppercase;letter-spacing:.5px">
         <th style="text-align:left;padding:7px 10px;border-bottom:1px solid var(--border)">Pessoa</th>
+        <th style="text-align:center;padding:7px 10px;border-bottom:1px solid var(--border)">Leads</th>
         <th style="text-align:center;padding:7px 10px;border-bottom:1px solid var(--border)">Visitas</th>
         <th style="text-align:center;padding:7px 10px;border-bottom:1px solid var(--border)">Propostas</th>
         <th style="text-align:center;padding:7px 10px;border-bottom:1px solid var(--border)">Vendas</th>
@@ -6395,8 +6443,9 @@ async function renderPainelTime() {
         ${linha(d.time, 'Time', true)}
       </tbody>
     </table></div>
-    <p style="font-size:11px;color:var(--text2);margin:0;padding:8px 16px">Venda fechada é pedido com data no período, como na página de Comissões — não é o que foi instalado no mês. Cancelados ficam de fora. Cada pedido entra inteiro na categoria do item de maior valor, então o total bate com Comissões.</p>
+    <p style="font-size:11px;color:var(--text2);margin:0;padding:8px 16px">Leads vêm do Kommo pelo campo Vendedor, no mesmo período. Venda fechada é pedido com data no período, como na página de Comissões — não é o que foi instalado no mês. Cancelados ficam de fora. Cada pedido entra inteiro na categoria do item de maior valor, então o total bate com Comissões.</p>
   </div>`;
+  carregarLeadsPainel(de, ate); // preenche a coluna Leads quando o Kommo responder
 }
 
 function onFechMesChange() {
