@@ -1377,6 +1377,9 @@ select option { background: var(--surface); color: var(--text); }
 </div>
 
 <div id="tela-fechamentos" class="tela">
+  <!-- Painel do time: vendas fechadas no mês, por vendedora -->
+  <div id="fech-painel-time" style="margin-bottom:16px"></div>
+
   <!-- Stats -->
   <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:10px" id="fech-stats">
     <div class="stat"><div class="lbl">Fat. equipamento</div><div class="val" id="fech-fat-prod" style="font-size:13px">—</div></div>
@@ -6327,6 +6330,75 @@ function initFechamentos() {
   sel.innerHTML = '<option value="">Todas as vendedoras</option>' + vends.map(v => '<option value="' + v + '">' + v + '</option>').join('');
   renderFechamentos();
 }
+// ── Painel do time ──
+// Venda fechada = pedido do Tiny com data no período, como na página de Comissões.
+// Não é o que foi instalado no mês: é o que entrou.
+const PAINEL_CATS = [
+  { k: 'trocador',    rot: 'Trocador',    cor: '#1565C0' },
+  { k: 'capa',        rot: 'Capa/manta',  cor: '#00897B' },
+  { k: 'quimico',     rot: 'Químicos',    cor: '#7c3aed' },
+  { k: 'bomba',       rot: 'Bombas',      cor: '#E65100' },
+  { k: 'equipamento', rot: 'Equip. piscina', cor: '#558b2f' },
+  { k: 'material',    rot: 'Material',    cor: '#8d6e63' },
+  { k: 'sem_itens',   rot: 'Sem itens',   cor: '#9e9e9e' },
+];
+async function renderPainelTime() {
+  const el = document.getElementById('fech-painel-time');
+  if (!el) return;
+  const de  = document.getElementById('fech-filtro-de')?.value;
+  const ate = document.getElementById('fech-filtro-ate')?.value;
+  if (!de || !ate) { el.innerHTML = ''; return; }
+  el.innerHTML = '<div class="card" style="padding:14px 16px;font-size:13px;color:var(--text2)">Carregando painel do time…</div>';
+  let d;
+  try {
+    const r = await fetch(`/api/fechamentos/painel?de=${de}&ate=${ate}`);
+    if (!r.ok) throw new Error((await r.json()).erro || 'erro');
+    d = await r.json();
+  } catch (e) {
+    el.innerHTML = '<div class="card" style="padding:14px 16px;font-size:13px;color:var(--terra-txt)">Não foi possível carregar o painel do time.</div>';
+    return;
+  }
+  const fmtD = s => (s || '').split('-').reverse().join('/');
+  // Só mostra as colunas de categoria que têm venda no período
+  const cats = PAINEL_CATS.filter(c => (d.time.categorias[c.k]?.vendas || 0) > 0);
+  const cel = (txt, extra = '') => `<td style="padding:7px 10px;border-bottom:1px solid var(--border);${extra}">${txt}</td>`;
+  const linha = (l, nome, negrito) => {
+    const est = negrito ? 'font-weight:700;background:var(--surface2,#f5f0eb)' : '';
+    return '<tr>' + cel(nome, est + ';white-space:nowrap')
+      + cel(l.visitas, est + ';text-align:center')
+      + cel(l.propostas + (l.aprovadas ? ` <span style="color:#2e7d32">(${l.aprovadas}✓)</span>` : ''), est + ';text-align:center')
+      + cel(l.vendas, est + ';text-align:center')
+      + cats.map(c => cel(
+          (l.categorias[c.k]?.vendas || 0) > 0
+            ? `${l.categorias[c.k].vendas}<br><span style="font-size:11px;color:var(--text2)">${fmtR(l.categorias[c.k].valor)}</span>`
+            : '<span style="color:var(--text2)">—</span>',
+          est + ';text-align:center')).join('')
+      + cel(fmtR(l.valor), est + ';text-align:right;white-space:nowrap')
+      + '</tr>';
+  };
+  el.innerHTML = `<div class="card" style="padding:0;overflow:hidden">
+    <div style="padding:11px 16px;background:var(--surface2,#f5f0eb);display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+      <span style="font-weight:700;font-size:13px">👥 Painel do time</span>
+      <span style="font-size:12px;color:var(--text2)">vendas fechadas de ${fmtD(d.de)} a ${fmtD(d.ate)}</span>
+    </div>
+    <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px">
+      <thead><tr style="color:var(--text2);font-size:11px;text-transform:uppercase;letter-spacing:.5px">
+        <th style="text-align:left;padding:7px 10px;border-bottom:1px solid var(--border)">Pessoa</th>
+        <th style="text-align:center;padding:7px 10px;border-bottom:1px solid var(--border)">Visitas</th>
+        <th style="text-align:center;padding:7px 10px;border-bottom:1px solid var(--border)">Propostas</th>
+        <th style="text-align:center;padding:7px 10px;border-bottom:1px solid var(--border)">Vendas</th>
+        ${cats.map(c => `<th style="text-align:center;padding:7px 10px;border-bottom:1px solid var(--border);color:${c.cor}">${c.rot}</th>`).join('')}
+        <th style="text-align:right;padding:7px 10px;border-bottom:1px solid var(--border)">Valor</th>
+      </tr></thead>
+      <tbody>
+        ${d.vendedoras.map(l => linha(l, l.vendedora)).join('')}
+        ${linha(d.time, 'Time', true)}
+      </tbody>
+    </table></div>
+    <p style="font-size:11px;color:var(--text2);margin:0;padding:8px 16px">Venda fechada é pedido com data no período, como na página de Comissões — não é o que foi instalado no mês. Cancelados ficam de fora. Cada pedido entra inteiro na categoria do item de maior valor, então o total bate com Comissões.</p>
+  </div>`;
+}
+
 function onFechMesChange() {
   const mes = document.getElementById('fech-filtro-mes').value;
   if (mes) {
@@ -6554,6 +6626,7 @@ function renderFechamentos() {
   const vend = document.getElementById('fech-filtro-vend')?.value || '';
   const de   = document.getElementById('fech-filtro-de')?.value  || '';
   const ate  = document.getElementById('fech-filtro-ate')?.value || '';
+  renderPainelTime(); // painel do time acompanha o período escolhido
 
   // Capa térmica: lista os pedidos do Tiny em vez das propostas aprovadas
   const boxCapa = document.getElementById('fech-capa-resumo');

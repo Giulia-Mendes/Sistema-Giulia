@@ -2697,6 +2697,101 @@ app.get('/api/fechamentos/capas', auth, (req, res) => {
   } catch (e) { res.status(500).json({ erro: e.message }); }
 });
 
+// ── PAINEL DO TIME (fechamentos) ──
+// Categoria de um item do pedido. As expressões saíram dos nomes que realmente
+// aparecem no Tiny (amostra de set a nov/2026), não de suposição.
+function categoriaItem(descricao, sku) {
+  const t = _normTxt(descricao);
+  if (itemEhCapa(descricao, sku) || itemEhEnroladorCapa(descricao)) return 'capa';
+  if (/trocador|aquecedor|bomba de calor|inverter|ortum|ultragold/.test(t)) return 'trocador';
+  // "Sal de piscina para gerador de cloro" é consumível: vem antes da regra do gerador
+  if (/\bsal de piscina|\bsal para piscina/.test(t)) return 'quimico';
+  if (/gerador de cloro|clorador/.test(t)) return 'equipamento';   // equipamento, não consumível
+  if (/cloro|algicida|clarificante|floculante|barrilha|sulfato|elevador de ph|redutor de ph|sal de piscina|pastilha|oxigenio|bactericida|limpa ?borda|decantador/.test(t)) return 'quimico';
+  if (/motobomba|pressurizador|bomba/.test(t)) return 'bomba';
+  if (/filtro|areia|skimmer|aspirador|escova|peneira|cabo telesc|refletor|led|iluminac|dosador/.test(t)) return 'equipamento';
+  return 'material';
+}
+
+// Categoria do PEDIDO: a que concentra o maior valor em itens. O pedido entra
+// inteiro numa categoria, pelo valor total dele — é assim que o painel fecha
+// com a página de Comissões, que soma o valor do pedido, não o dos itens
+// (eles divergem por causa de desconto).
+function categoriaPedido(p) {
+  let itens = [];
+  try { itens = JSON.parse(p.itens || '[]'); } catch (e) { return 'sem_itens'; }
+  if (!itens.length) return 'sem_itens';
+  const porCat = {};
+  for (const i of itens) {
+    const c = categoriaItem(i.descricao, i.sku);
+    porCat[c] = (porCat[c] || 0) + (i.qtd || 0) * (i.valor || 0);
+  }
+  return Object.entries(porCat).sort((a, b) => b[1] - a[1])[0][0];
+}
+
+app.get('/api/fechamentos/painel', auth, (req, res) => {
+  try {
+    const de  = /^\d{4}-\d{2}-\d{2}$/.test(req.query.de  || '') ? req.query.de  : null;
+    const ate = /^\d{4}-\d{2}-\d{2}$/.test(req.query.ate || '') ? req.query.ate : null;
+    if (!de || !ate) return res.status(400).json({ erro: 'Informe o período (de/ate).' });
+
+    const pedidos = db.prepare('SELECT numero,cliente,valor,data,vendedora,situacao,itens FROM tiny_pedidos WHERE data >= ? AND data <= ?').all(de, ate);
+    const visitas = db.prepare("SELECT vendedora,tipo FROM visitas WHERE data >= ? AND data <= ?").all(de, ate);
+    const props   = db.prepare('SELECT vendedora,valor,status,criado_em FROM aprovacoes').all()
+      .filter(a => String(a.criado_em || '').slice(0, 10) >= de && String(a.criado_em || '').slice(0, 10) <= ate);
+
+    const porVend = {};
+    const linha = v => (porVend[v] = porVend[v] || {
+      vendedora: v, visitas: 0, propostas: 0, aprovadas: 0,
+      vendas: 0, valor: 0, categorias: {},
+    });
+
+    // Cancelado não conta como venda fechada
+    const ativo = p => !/cancelad/i.test(p.situacao || '');
+    for (const p of pedidos.filter(ativo)) {
+      const l = linha(p.vendedora || '(sem vendedora)');
+      const cat = categoriaPedido(p);
+      l.vendas++;
+      l.valor += p.valor || 0;
+      l.categorias[cat] = l.categorias[cat] || { vendas: 0, valor: 0 };
+      l.categorias[cat].vendas++;
+      l.categorias[cat].valor += p.valor || 0;
+    }
+    for (const v of visitas) {
+      if (['instalacao','retorno','entrega'].includes(v.tipo)) continue; // só visita técnica
+      linha(v.vendedora || '(sem vendedora)').visitas++;
+    }
+    for (const a of props) {
+      const l = linha(a.vendedora || '(sem vendedora)');
+      l.propostas++;
+      if (a.status === 'aprovado') l.aprovadas++;
+    }
+
+    const lista = Object.values(porVend).map(l => ({
+      ...l, valor: Math.round(l.valor * 100) / 100,
+      categorias: Object.fromEntries(Object.entries(l.categorias)
+        .map(([k, v]) => [k, { vendas: v.vendas, valor: Math.round(v.valor * 100) / 100 }])),
+    })).sort((a, b) => b.valor - a.valor);
+
+    const time = {
+      visitas: lista.reduce((s, l) => s + l.visitas, 0),
+      propostas: lista.reduce((s, l) => s + l.propostas, 0),
+      aprovadas: lista.reduce((s, l) => s + l.aprovadas, 0),
+      vendas: lista.reduce((s, l) => s + l.vendas, 0),
+      valor: Math.round(lista.reduce((s, l) => s + l.valor, 0) * 100) / 100,
+      categorias: {},
+    };
+    for (const l of lista) {
+      for (const [k, v] of Object.entries(l.categorias)) {
+        time.categorias[k] = time.categorias[k] || { vendas: 0, valor: 0 };
+        time.categorias[k].vendas += v.vendas;
+        time.categorias[k].valor = Math.round((time.categorias[k].valor + v.valor) * 100) / 100;
+      }
+    }
+    res.json({ de, ate, vendedoras: lista, time });
+  } catch (e) { res.status(500).json({ erro: e.message }); }
+});
+
 // ── FECHAMENTOS: conversão por campanha (leads do Kommo × vendas) ──
 app.get('/api/fechamentos/conversao', auth, async (req, res) => {
   try {
