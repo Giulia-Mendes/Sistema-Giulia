@@ -6493,35 +6493,27 @@ function renderInsightsCards(d) {
 function renderInsightsFunil(d) {
   const el = document.getElementById('insights-funil');
   if (!el) return;
-  const pct = (a, b) => b > 0 ? (a / b * 100) : null;
-  const fmtP = v => v === null ? '—' : v.toFixed(1).replace('.', ',') + '%';
-  const corPct = v => v === null ? 'var(--text2)' : v >= 20 ? '#2e7d32' : v >= 10 ? '#f57c00' : '#c62828';
-  const seta = (a, b) => {
-    const v = pct(a, b);
-    return `<td style="padding:6px 4px;border-bottom:1px solid var(--border);text-align:center;white-space:nowrap">
-      <span style="font-size:12px;font-weight:700;color:${corPct(v)}">${fmtP(v)}</span></td>`;
-  };
   const num = (v, est = '') => `<td style="padding:6px 10px;border-bottom:1px solid var(--border);text-align:center;${est}">${v}</td>`;
   const linha = (l, nome, negrito) => {
     const est = negrito ? 'font-weight:700;background:var(--surface2,#f5f0eb)' : '';
     const leads = negrito ? (l.leads || 0) : (l.leads || 0);
     return '<tr>'
       + `<td style="padding:6px 10px;border-bottom:1px solid var(--border);white-space:nowrap;${est}">${nome}</td>`
-      + num(leads, est) + seta(l.visitas, leads)
-      + num(l.visitas, est) + seta(l.propostas, l.visitas)
-      + num(l.propostas, est) + seta(l.aprovadas, l.propostas)
+      + num(leads, est)
+      + num(l.visitas, est)
+      + num(l.propostas, est)
       + num(l.aprovadas, est)
       + '</tr>';
   };
   const th = t => `<th style="padding:6px 10px;border-bottom:1px solid var(--border);font-size:11px;text-transform:uppercase;letter-spacing:.5px;color:var(--text2)">${t}</th>`;
   el.innerHTML = `<div class="card" style="padding:0;overflow:hidden">
     <div style="padding:11px 16px;background:var(--surface2,#f5f0eb)">
-      <span style="font-weight:700;font-size:13px">🔻 Funil de conversão</span>
-      <span style="font-size:12px;color:var(--text2);margin-left:8px">quanto cada etapa aproveita da anterior</span>
+      <span style="font-weight:700;font-size:13px">🔻 Funil</span>
+      <span style="font-size:12px;color:var(--text2);margin-left:8px">etapa a etapa, por pessoa</span>
     </div>
     <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px">
       <thead><tr style="text-align:center">
-        ${th('Pessoa')}${th('Leads')}${th('→')}${th('Visitas')}${th('→')}${th('Propostas')}${th('→')}${th('Aprovadas')}
+        ${th('Pessoa')}${th('Leads')}${th('Visitas')}${th('Propostas')}${th('Aprovadas')}
       </tr></thead>
       <tbody>
         ${d.vendedoras.map(l => linha(l, l.vendedora)).join('')}
